@@ -1,0 +1,4 @@
+# Render outputs are delivered as workflow artifacts, never committed back.
+jobs/*/out/
+__pycache__/
+.dryrun/
