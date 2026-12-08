@@ -1,0 +1,60 @@
+# Veiled Truths — GitHub Actions render farm (free, public repo).
+# Manual dispatch only: pick a job folder under jobs/ and a stage.
+# Outputs land in jobs/<job>/out/ and are uploaded as a workflow artifact.
+name: render
+
+on:
+  workflow_dispatch:
+    inputs:
+      job:
+        description: "Job folder name under jobs/ (contains job.json + assets)"
+        required: true
+        type: string
+      stage:
+        description: "draft = veryfast/CRF 26 preview; final = medium/house CRF"
+        required: true
+        type: choice
+        options: [draft, final]
+        default: draft
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    # GitHub-hosted jobs may run up to 6 h; cap ours well below that so a
+    # stuck render fails loudly instead of burning the whole allowance.
+    timeout-minutes: 120
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@v4
+
+      - name: Install ffmpeg + house subtitle font (DejaVu Sans)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+          ffmpeg -version | head -1
+          nproc
+
+      - name: Verify job exists
+        run: |
+          test -f "jobs/${{ inputs.job }}/job.json" || {
+            echo "::error::jobs/${{ inputs.job }}/job.json not found — commit the job folder first."
+            exit 1; }
+
+      - name: Render
+        run: |
+          mkdir -p "jobs/${{ inputs.job }}/out"
+          python3 render.py "jobs/${{ inputs.job }}/job.json" \
+            --stage "${{ inputs.stage }}" 2>&1 | tee "jobs/${{ inputs.job }}/out/render.log"
+
+      - name: Upload outputs as artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.job }}-${{ inputs.stage }}
+          path: jobs/${{ inputs.job }}/out/
+          if-no-files-found: warn
+          # 90 days is GitHub's maximum artifact retention.
+          retention-days: 90
